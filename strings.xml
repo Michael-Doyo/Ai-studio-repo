@@ -1,0 +1,46 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Fretboard neck border -->
+    <path
+        android:pathData="M20,32h68v44h-68z"
+        android:strokeWidth="2"
+        android:strokeColor="#FFD700"
+        android:fillColor="#222222" />
+    <!-- Vertical frets -->
+    <path
+        android:pathData="M34,32v44 M48,32v44 M62,32v44 M76,32v44"
+        android:strokeWidth="1.5"
+        android:strokeColor="#FFD700" />
+    <!-- Golden circular fret markers in the center of traditional frets -->
+    <path
+        android:pathData="M 55 54 A 3 3 0 1 1 54.99 54"
+        android:fillColor="#FFD700" />
+    <!-- 6 strings from top to bottom with varying thickness -->
+    <path
+        android:pathData="M20,38h68"
+        android:strokeWidth="1.0"
+        android:strokeColor="#FFD700" />
+    <path
+        android:pathData="M20,44h68"
+        android:strokeWidth="1.2"
+        android:strokeColor="#FFD700" />
+    <path
+        android:pathData="M20,50h68"
+        android:strokeWidth="1.5"
+        android:strokeColor="#FFD700" />
+    <path
+        android:pathData="M20,56h68"
+        android:strokeWidth="1.8"
+        android:strokeColor="#FFD700" />
+    <path
+        android:pathData="M20,62h68"
+        android:strokeWidth="2.1"
+        android:strokeColor="#FFD700" />
+    <path
+        android:pathData="M20,68h68"
+        android:strokeWidth="2.5"
+        android:strokeColor="#FFD700" />
+</vector>

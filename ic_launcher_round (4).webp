@@ -1,0 +1,16 @@
+package com.example.ui.theme
+
+import androidx.compose.ui.graphics.Color
+
+val PremiumGold = Color(0xFFFFD700)
+val DarkGold = Color(0xFFC5A300)
+val DeepBlack = Color(0xFF121212)
+val DarkGrey = Color(0xFF1A1A1A)
+val LightGrey = Color(0xFF2C2C2C)
+val OnGold = Color(0xFF121212)
+val OnDark = Color(0xFFFFFFFF)
+val AccentRed = Color(0xFFE57373)
+val AccentGreen = Color(0xFF81C784)
+val FadedGold = Color(0x33FFD700)
+val DimmedGold = Color(0x88FFD700)
+val DarkBackground = Color(0xFF0F0F0F)

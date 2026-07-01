@@ -1,0 +1,2298 @@
+package com.example
+
+import android.app.Activity
+import android.content.pm.ActivityInfo
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
+import com.example.ui.theme.*
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.abs
+import androidx.compose.ui.graphics.nativeCanvas
+import kotlinx.coroutines.delay
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            MyApplicationTheme {
+                MainScreen()
+            }
+        }
+    }
+}
+
+@Composable
+fun MainScreen() {
+    val viewModel: FretCoachViewModel = viewModel()
+    val currentTab by viewModel.currentTab.collectAsState()
+    val isImmersiveLandscape by viewModel.isImmersiveLandscape.collectAsState()
+    val activeTourStep by viewModel.activeTourStep.collectAsState()
+
+    val context = LocalContext.current
+    val activity = context as? Activity
+
+    // Manage screen orientation
+    LaunchedEffect(isImmersiveLandscape) {
+        if (isImmersiveLandscape) {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+    }
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        bottomBar = {
+            // Instantly strip navigation tab bar in landscape full screen
+            if (!isImmersiveLandscape) {
+                NavigationBar(
+                    containerColor = DarkGrey,
+                    contentColor = PremiumGold,
+                    tonalElevation = 8.dp,
+                    windowInsets = WindowInsets.navigationBars,
+                    modifier = Modifier.drawWithContent {
+                        drawContent()
+                        drawLine(
+                            color = PremiumGold.copy(alpha = 0.2f),
+                            start = Offset(0f, 0f),
+                            end = Offset(size.width, 0f),
+                            strokeWidth = 1.dp.toPx()
+                        )
+                    }
+                ) {
+                    NavigationBarItem(
+                        icon = { Icon(Icons.Default.Home, contentDescription = "Home") },
+                        label = { Text("HOME", fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp) },
+                        selected = currentTab == 0,
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = OnGold,
+                            unselectedIconColor = Color.Gray,
+                            selectedTextColor = PremiumGold,
+                            unselectedTextColor = Color.Gray,
+                            indicatorColor = PremiumGold
+                        ),
+                        onClick = { viewModel.selectTab(0) }
+                    )
+                    NavigationBarItem(
+                        icon = { Icon(Icons.Default.List, contentDescription = "Status") },
+                        label = { Text("STATUS", fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp) },
+                        selected = currentTab == 1,
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = OnGold,
+                            unselectedIconColor = Color.Gray,
+                            selectedTextColor = PremiumGold,
+                            unselectedTextColor = Color.Gray,
+                            indicatorColor = PremiumGold
+                        ),
+                        onClick = { viewModel.selectTab(1) }
+                    )
+                    NavigationBarItem(
+                        icon = { Icon(Icons.Default.Settings, contentDescription = "Settings") },
+                        label = { Text("SETTINGS", fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp) },
+                        selected = currentTab == 2,
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = OnGold,
+                            unselectedIconColor = Color.Gray,
+                            selectedTextColor = PremiumGold,
+                            unselectedTextColor = Color.Gray,
+                            indicatorColor = PremiumGold
+                        ),
+                        onClick = { viewModel.selectTab(2) }
+                    )
+                }
+            }
+        },
+        containerColor = DeepBlack
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color(0xFF0F0F0F),
+                            DeepBlack
+                        )
+                    )
+                )
+                .padding(if (isImmersiveLandscape) PaddingValues(0.dp) else innerPadding)
+        ) {
+            if (isImmersiveLandscape) {
+                // Instantly strip all menus in immersive landscape
+                ImmersiveLandscapeView(viewModel)
+            } else {
+                when (currentTab) {
+                    0 -> HomePracticeView(viewModel)
+                    1 -> StatusView(viewModel)
+                    2 -> SettingsView(viewModel)
+                }
+            }
+
+            // Onboarding Tour Walkthrough Overlay
+            if (activeTourStep != null) {
+                TourOverlay(step = activeTourStep!!, viewModel = viewModel)
+            }
+        }
+    }
+}
+
+// ---------------------- TAB 1: HOME PRACTICE VIEW ----------------------
+@Composable
+fun HomePracticeView(viewModel: FretCoachViewModel) {
+    val gameMode by viewModel.gameMode.collectAsState()
+    val subMode by viewModel.subMode.collectAsState()
+    val isImmersiveLandscape by viewModel.isImmersiveLandscape.collectAsState()
+    val showNotesOnFretboard by viewModel.showNotesOnFretboard.collectAsState()
+
+    val context = LocalContext.current
+    val requestPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        viewModel.toggleGuitarInputMode(isGranted)
+        if (isGranted) {
+            viewModel.setGameMode(4)
+        }
+    }
+
+    // Every single training component, navigation asset, and gameplay module MUST fit entirely within a single completely unscrollable mobile screen viewport
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        // 1. Scoreboard Header (No-Scroll)
+        ScoreboardHeader(viewModel)
+
+        // 2. Game Mode Activation Selection Grid
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                GameModeCard(
+                    title = "Find It",
+                    active = gameMode == 0,
+                    modifier = Modifier.weight(1f),
+                    onClick = { viewModel.setGameMode(0) }
+                )
+                GameModeCard(
+                    title = "Name It",
+                    active = gameMode == 1,
+                    modifier = Modifier.weight(1f),
+                    onClick = { viewModel.setGameMode(1) }
+                )
+                GameModeCard(
+                    title = "Guitar",
+                    active = gameMode == 4,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        val hasPermission = ContextCompat.checkSelfPermission(
+                            context,
+                            android.Manifest.permission.RECORD_AUDIO
+                        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+                        if (hasPermission) {
+                            viewModel.toggleGuitarInputMode(true)
+                            viewModel.setGameMode(4)
+                        } else {
+                            requestPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+                        }
+                    }
+                )
+                GameModeCard(
+                    title = "Play-Along",
+                    active = gameMode == 2,
+                    modifier = Modifier.weight(1f),
+                    onClick = { viewModel.setGameMode(2) }
+                )
+                val showNotesTitle = when (showNotesOnFretboard) {
+                    1 -> "All Notes"
+                    2 -> "Naturals"
+                    3 -> "Accidentals"
+                    else -> "Show Notes"
+                }
+                GameModeCard(
+                    title = showNotesTitle,
+                    active = showNotesOnFretboard != 0,
+                    modifier = Modifier.weight(1f),
+                    onClick = { viewModel.toggleShowNotesOnFretboard() }
+                )
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            // Submode Toggles (Learn vs Quiz) - Hidden in Play-Along, Free Play, and Guitar Modes
+            if (gameMode == 0 || gameMode == 1) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(DarkGrey.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                        .padding(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .background(Color.Black, RoundedCornerShape(8.dp))
+                            .border(1.dp, PremiumGold.copy(alpha = 0.1f), RoundedCornerShape(8.dp))
+                            .padding(2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Button(
+                            onClick = { viewModel.setSubMode(0) },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (subMode == 0) PremiumGold else Color.Transparent,
+                                contentColor = if (subMode == 0) Color.Black else Color.White.copy(alpha = 0.4f)
+                            ),
+                            shape = RoundedCornerShape(6.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                            modifier = Modifier
+                                .height(28.dp)
+                                .testTag("submode_learn_button")
+                        ) {
+                            Text("Learn", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Button(
+                            onClick = { viewModel.setSubMode(1) },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (subMode == 1) PremiumGold else Color.Transparent,
+                                contentColor = if (subMode == 1) Color.Black else Color.White.copy(alpha = 0.4f)
+                            ),
+                            shape = RoundedCornerShape(6.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                            modifier = Modifier
+                                .height(28.dp)
+                                .testTag("submode_quiz_button")
+                        ) {
+                            Text("Quiz", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    // Mode Concise sentence description
+                    val modeText = when (gameMode) {
+                        0 -> if (subMode == 0) "Tap the highlighted correct note spots directly on strings." else "Tap the circles; incorrect taps show note name tips."
+                        1 -> if (subMode == 0) "Learn the blinking spot with visible labels; choose the name." else "Quiz: Gaze at the blinking note & tap the correct answer."
+                        4 -> "Guitar Mode: Pluck your physical guitar to match the target notes!"
+                        else -> ""
+                    }
+                    Text(
+                        text = modeText,
+                        fontSize = 10.sp,
+                        color = Color.White.copy(alpha = 0.5f),
+                        textAlign = TextAlign.Start,
+                        fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                        lineHeight = 13.sp,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = 12.dp),
+                        maxLines = 2
+                    )
+                }
+            } else {
+                // Play-Along or Guitar Mode Rules Sentence
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    Text(
+                        text = when (gameMode) {
+                            2 -> "Play-Along: Sequentially play low E to high E to a steady click."
+                            4 -> "Guitar Mode: Pluck your physical guitar to match the target notes."
+                            else -> ""
+                        },
+                        fontSize = 10.sp,
+                        color = Color.LightGray,
+                        textAlign = TextAlign.End,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+
+        // 3. Display Tray (ChallengeDisplayer) placed directly above the fretboard workspace!
+        ChallengeDisplayer(viewModel)
+
+        // 4. Fretboard Interactive Workspace
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .padding(vertical = 4.dp),
+            verticalArrangement = Arrangement.Center
+        ) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(180.dp)
+                    .background(Color(0xFF080808), RoundedCornerShape(8.dp))
+                    .border(1.dp, PremiumGold.copy(alpha = 0.2f), RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(8.dp))
+            ) {
+                FretboardCanvas(viewModel)
+            }
+        }
+
+        // 4. Action Buttons (Multiple choice options / Metronome panel)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(54.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            if (gameMode == 1) { // Name It Multiple Choice Buttons
+                val options by viewModel.nameItOptions.collectAsState()
+                val guessedCorrectly by viewModel.nameItGuessedCorrectly.collectAsState()
+                val wrongGuesses by viewModel.nameItWrongGuesses.collectAsState()
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    options.forEach { option ->
+                        val isWrong = wrongGuesses.contains(option)
+                        val isCorrect = guessedCorrectly && option == viewModel.targetNote.value
+
+                        Button(
+                            onClick = { viewModel.selectMultipleChoiceOption(option) },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = when {
+                                    isCorrect -> AccentGreen
+                                    isWrong -> AccentRed
+                                    else -> DarkGrey
+                                },
+                                contentColor = if (isCorrect || isWrong) Color.Black else Color.White
+                            ),
+                            shape = RoundedCornerShape(8.dp),
+                            border = if (isCorrect || isWrong) null else BorderStroke(1.dp, PremiumGold.copy(alpha = 0.2f)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .testTag("option_$option"),
+                            contentPadding = PaddingValues(0.dp)
+                        ) {
+                            Text(
+                                text = option,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Black,
+                                color = if (isCorrect || isWrong) Color.Black else PremiumGold
+                            )
+                        }
+                    }
+                }
+            } else if (gameMode == 2) { // Play Along metronome controls
+                val isPlayingAlong by viewModel.isPlayingAlong.collectAsState()
+                val playAlongSpeed by viewModel.playAlongSpeed.collectAsState()
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // Metronome visual pulsing light
+                        val infiniteTransition = rememberInfiniteTransition()
+                        val pulseScale by if (isPlayingAlong) {
+                            infiniteTransition.animateFloat(
+                                initialValue = 0.8f,
+                                targetValue = 1.3f,
+                                animationSpec = infiniteRepeatable(
+                                    animation = tween(300, easing = LinearEasing),
+                                    repeatMode = RepeatMode.Reverse
+                                )
+                            )
+                        } else {
+                            remember { mutableStateOf(1.0f) }
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .graphicsLayer {
+                                        scaleX = pulseScale
+                                        scaleY = pulseScale
+                                    }
+                                    .background(
+                                        if (isPlayingAlong) PremiumGold else Color.Gray,
+                                        CircleShape
+                                    )
+                            )
+                            val speedLabel = when (playAlongSpeed) {
+                                1 -> "L1: 1 note / 5s"
+                                2 -> "L2: 1 note / 4s"
+                                3 -> "L3: 1 note / 3s"
+                                4 -> "L4: 1 note / 2s"
+                                5 -> "L5: 1 note / 1s"
+                                6 -> "L6: 2 notes / 1s"
+                                7 -> "L7: 3 notes / 1s"
+                                else -> "L4: 1 note / 2s"
+                            }
+                            Text(
+                                text = "METRONOME SPEED ($speedLabel)",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.LightGray
+                            )
+                        }
+
+                        // Start / Stop button: text-only, no vector icons allowed inside this button
+                        Button(
+                            onClick = { viewModel.togglePlayAlong() },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (isPlayingAlong) AccentRed else PremiumGold,
+                                contentColor = Color.Black
+                            ),
+                            shape = RoundedCornerShape(20.dp),
+                            modifier = Modifier
+                                .height(32.dp)
+                                .testTag("play_along_toggle_button")
+                        ) {
+                            Text(
+                                text = if (isPlayingAlong) "STOP" else "START",
+                                fontWeight = FontWeight.Black,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+
+                    // Slider for Note interval speed
+                    Slider(
+                        value = playAlongSpeed.toFloat(),
+                        onValueChange = { viewModel.setPlayAlongSpeed(it.toInt()) },
+                        valueRange = 1f..7f,
+                        steps = 5,
+                        colors = SliderDefaults.colors(
+                            thumbColor = Color.White,
+                            activeTrackColor = PremiumGold,
+                            inactiveTrackColor = Color.DarkGray
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(28.dp)
+                            .testTag("play_along_speed_slider")
+                    )
+                }
+            } else if (gameMode == 0) { // Find It status text
+                val micMode by viewModel.guitarInputMode.collectAsState()
+                Text(
+                    text = if (micMode) "PLAY the note on your physical guitar to match!" else "TAP the correct string/fret target on the board.",
+                    fontSize = 11.sp,
+                    color = PremiumGold,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+            } else if (gameMode == 4) { // Guitar Mode status text
+                Text(
+                    text = "GUITAR MODE ACTIVE: Play notes on your real guitar to see them glow, or tap frets.",
+                    fontSize = 11.sp,
+                    color = PremiumGold,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+            } else {
+                Text(
+                    text = "Tap on any fret to play and listen to the clean note synth.",
+                    fontSize = 11.sp,
+                    color = Color.Gray,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+
+        // Fullscreen Toggle trigger
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End
+        ) {
+            TextButton(
+                onClick = { viewModel.setImmersiveLandscape(true) },
+                colors = ButtonDefaults.textButtonColors(contentColor = PremiumGold)
+            ) {
+                Icon(Icons.Default.ArrowForward, contentDescription = "Fullscreen")
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Landscape Fullscreen", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+fun ScoreboardHeader(viewModel: FretCoachViewModel) {
+    val score by viewModel.sessionScore.collectAsState()
+    val streak by viewModel.sessionStreak.collectAsState()
+    val attempts by viewModel.sessionAttempts.collectAsState()
+    val correct by viewModel.sessionCorrect.collectAsState()
+
+    val accuracy = if (attempts == 0) 0 else ((correct.toFloat() / attempts) * 100).toInt()
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = DarkGrey),
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, PremiumGold.copy(alpha = 0.15f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text(
+                    text = "CURRENT STREAK",
+                    fontSize = 9.sp,
+                    color = PremiumGold.copy(alpha = 0.6f),
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp
+                )
+                Text(
+                    text = "🔥 $streak",
+                    fontSize = 16.sp,
+                    color = Color.White,
+                    fontWeight = FontWeight.Black
+                )
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = "ACCURACY",
+                    fontSize = 9.sp,
+                    color = PremiumGold.copy(alpha = 0.6f),
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp
+                )
+                Text(
+                    text = "$accuracy%",
+                    fontSize = 16.sp,
+                    color = Color.White,
+                    fontWeight = FontWeight.Black
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = "SCORE",
+                        fontSize = 9.sp,
+                        color = PremiumGold.copy(alpha = 0.6f),
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp
+                    )
+                    Text(
+                        text = "$score",
+                        fontSize = 16.sp,
+                        color = PremiumGold,
+                        fontWeight = FontWeight.Black
+                    )
+                }
+                OutlinedButton(
+                    onClick = { viewModel.startTour() },
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = Color.Transparent,
+                        contentColor = Color.White
+                    ),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                    shape = RoundedCornerShape(4.dp),
+                    modifier = Modifier
+                        .height(24.dp)
+                        .testTag("tour_start_button")
+                ) {
+                    Text("TOUR", fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ChallengeDisplayer(viewModel: FretCoachViewModel) {
+    val targetNote by viewModel.targetNote.collectAsState()
+    val previousTargetNote by viewModel.previousTargetNote.collectAsState()
+    val nextTargetNote by viewModel.nextTargetNote.collectAsState()
+    val targetString by viewModel.targetString.collectAsState()
+    val findOnAllStrings by viewModel.findOnAllStrings.collectAsState()
+    val micMode by viewModel.guitarInputMode.collectAsState()
+    val gameMode by viewModel.gameMode.collectAsState()
+    val subMode by viewModel.subMode.collectAsState()
+    val currentTab by viewModel.currentTab.collectAsState()
+
+    // Separate progress blocks mapping
+    val detectedLocations by viewModel.detectedLocations.collectAsState()
+    val allTargets by viewModel.allTargetLocations.collectAsState()
+    val detectedGuitarPositions by viewModel.detectedGuitarPositions.collectAsState()
+
+    val nameItGuessedCorrectly by viewModel.nameItGuessedCorrectly.collectAsState()
+    val answeredCorrectlyState by viewModel.answeredCorrectlyState.collectAsState()
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(130.dp)
+            .background(
+                Brush.verticalGradient(colors = listOf(DarkGrey, DeepBlack)),
+                RoundedCornerShape(8.dp)
+            )
+            .border(1.dp, PremiumGold.copy(alpha = 0.15f), RoundedCornerShape(8.dp))
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Left & Center Panel: Target Notes
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(if (micMode) 1.5f else 2.2f)
+            ) {
+                val showNoteName = when (gameMode) {
+                    0 -> true // Find It always shows note
+                    1 -> (subMode == 0 || nameItGuessedCorrectly) // Name It: Learn always, Quiz only when solved
+                    2 -> true // Play Along shows note
+                    else -> true
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.weight(1.5f)
+                ) {
+                    if (showNoteName) {
+                        // Previous Note Name
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = previousTargetNote,
+                                fontSize = 32.sp,
+                                fontWeight = FontWeight.Light,
+                                color = Color.White.copy(alpha = 0.25f),
+                                maxLines = 1
+                            )
+                        }
+
+                        // Large Target Note name with shadow glow
+                        Box(
+                            modifier = Modifier.weight(1.6f),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = targetNote,
+                                fontSize = 72.sp,
+                                fontWeight = FontWeight.Black,
+                                color = if (answeredCorrectlyState || nameItGuessedCorrectly) AccentGreen else PremiumGold,
+                                style = TextStyle(
+                                    shadow = Shadow(
+                                        color = (if (answeredCorrectlyState || nameItGuessedCorrectly) AccentGreen else PremiumGold).copy(alpha = 0.4f),
+                                        blurRadius = 15f
+                                    )
+                                ),
+                                lineHeight = 72.sp,
+                                maxLines = 1
+                            )
+                        }
+
+                        // Next Note Name
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = nextTargetNote,
+                                fontSize = 32.sp,
+                                fontWeight = FontWeight.Light,
+                                color = Color.White.copy(alpha = 0.25f),
+                                maxLines = 1
+                            )
+                        }
+                    } else {
+                        // Question mark in Name It Quiz mode
+                        Box(
+                            modifier = Modifier.weight(1.5f),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "?",
+                                fontSize = 72.sp,
+                                fontWeight = FontWeight.Black,
+                                color = PremiumGold,
+                                style = TextStyle(
+                                    shadow = Shadow(
+                                        color = PremiumGold.copy(alpha = 0.4f),
+                                        blurRadius = 15f
+                                    )
+                                ),
+                                lineHeight = 72.sp,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                // String Name
+                val showStringName = when (gameMode) {
+                    2 -> false // Play Along sequence is automatic, no need for static target string
+                    4 -> !viewModel.selectedNotes.all { it }
+                    else -> true
+                }
+                if (showStringName) {
+                    val stringLabel = if (targetString in 0..5) viewModel.STRING_LABELS[targetString] else ""
+                    Column(
+                        modifier = Modifier.padding(start = 6.dp),
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            text = "STR ${targetString + 1}",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = PremiumGold.copy(alpha = 0.8f)
+                        )
+                        if (stringLabel.isNotEmpty()) {
+                            Text(
+                                text = stringLabel,
+                                fontSize = 10.sp,
+                                color = Color.White.copy(alpha = 0.5f),
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                } else if (gameMode == 4) {
+                    Column(
+                        modifier = Modifier.padding(start = 6.dp),
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            text = "ALL",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = AccentGreen
+                        )
+                        Text(
+                            text = "POSITIONS",
+                            fontSize = 10.sp,
+                            color = Color.White.copy(alpha = 0.5f),
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+
+            // Middle Panel: Played note in Guitar/Mic mode
+            if (micMode) {
+                val lastPlayedNote by viewModel.lastDetectedGameplayNote.collectAsState()
+                val isCorrect = lastPlayedNote == targetNote
+                val playedColor = if (lastPlayedNote == "-") {
+                    Color.Gray
+                } else if (isCorrect) {
+                    AccentGreen
+                } else {
+                    AccentRed
+                }
+
+                // Custom simple Box divider
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .padding(horizontal = 8.dp)
+                        .width(1.dp)
+                        .background(PremiumGold.copy(alpha = 0.15f))
+                )
+
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier.weight(1.1f)
+                ) {
+                    Text(
+                        text = "PLAYED",
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White.copy(alpha = 0.5f),
+                        letterSpacing = 0.5.sp
+                    )
+                    Text(
+                        text = lastPlayedNote,
+                        fontSize = 54.sp,
+                        fontWeight = FontWeight.Black,
+                        color = playedColor,
+                        style = TextStyle(
+                            shadow = Shadow(
+                                color = playedColor.copy(alpha = 0.3f),
+                                blurRadius = 10f
+                            )
+                        ),
+                        lineHeight = 54.sp
+                    )
+                    Text(
+                        text = if (lastPlayedNote == "-") "Play real note" else if (isCorrect) "MATCH!" else "WRONG",
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = playedColor
+                    )
+                }
+            }
+
+            // Right Panel: Actions and Switches
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .weight(1.1f)
+            ) {
+                OutlinedButton(
+                    onClick = { viewModel.generateNewChallenge() },
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.4f)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = Color.Transparent,
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(2.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier
+                        .height(28.dp)
+                        .testTag("skip_button")
+                ) {
+                    Text(
+                        text = "NEXT",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp
+                    )
+                }
+
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+
+
+                    // Compact "Find note on all strings" toggle
+                    val showAllStrings = gameMode == 0 || gameMode == 2 || currentTab == 1
+                    if (showAllStrings) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text("ALL STRINGS", fontSize = 8.sp, color = PremiumGold.copy(alpha = 0.6f), fontWeight = FontWeight.Bold)
+                            Switch(
+                                checked = findOnAllStrings,
+                                onCheckedChange = { viewModel.setFindOnAllStrings(it) },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = PremiumGold,
+                                    uncheckedThumbColor = Color.DarkGray,
+                                    uncheckedTrackColor = LightGrey
+                                ),
+                                modifier = Modifier
+                                    .scaleScale(0.55f)
+                                    .testTag("all_strings_toggle")
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Separate Tracking progress blocks positioned immediately below the note displayer
+        val showTracking = ((gameMode == 0 || gameMode == 2) && findOnAllStrings) || (gameMode == 4 && viewModel.selectedNotes.all { it })
+        if (showTracking) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 2.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("TRACKING:", fontSize = 8.sp, color = PremiumGold.copy(alpha = 0.6f), fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
+                    // The number of blocks dynamically correlates to the note's string locations
+                    allTargets.forEach { loc ->
+                        val (s, f) = loc
+                        val isDetected = if (gameMode == 4) {
+                            detectedGuitarPositions.contains(loc)
+                        } else {
+                            detectedLocations.contains(s)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .height(8.dp)
+                                .weight(1f)
+                                .background(
+                                    if (isDetected) AccentGreen else PremiumGold.copy(alpha = 0.2f),
+                                    RoundedCornerShape(2.dp)
+                                )
+                                .border(
+                                    0.5.dp,
+                                    if (isDetected) AccentGreen else PremiumGold.copy(alpha = 0.1f),
+                                    RoundedCornerShape(2.dp)
+                                )
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun GameModeCard(
+    title: String,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Card(
+        modifier = modifier
+            .height(34.dp)
+            .clickable(onClick = onClick)
+            .testTag("mode_${title.lowercase().replace(" ", "_")}"),
+        colors = CardDefaults.cardColors(
+            containerColor = if (active) PremiumGold else DarkGrey
+        ),
+        shape = RoundedCornerShape(17.dp),
+        border = if (active) null else BorderStroke(1.dp, PremiumGold.copy(alpha = 0.2f))
+    ) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = title.uppercase(),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (active) Color.Black else Color.White.copy(alpha = 0.8f),
+                letterSpacing = 0.5.sp
+            )
+        }
+    }
+}
+
+// Custom scale extension to avoid heavy Accompanist scaling
+@Composable
+fun Modifier.scaleScale(scale: Float): Modifier = graphicsLayer {
+    scaleX = scale
+    scaleY = scale
+}
+
+// FRETBOARD COMPONENT CANVAS
+@Composable
+fun FretboardCanvas(viewModel: FretCoachViewModel) {
+    val gameMode by viewModel.gameMode.collectAsState()
+    val subMode by viewModel.subMode.collectAsState()
+    val targetNote by viewModel.targetNote.collectAsState()
+    val targetString by viewModel.targetString.collectAsState()
+    val findOnAllStrings by viewModel.findOnAllStrings.collectAsState()
+    val micMode by viewModel.guitarInputMode.collectAsState()
+    val detectedLocations by viewModel.detectedLocations.collectAsState()
+    val nameItGuessedCorrectly by viewModel.nameItGuessedCorrectly.collectAsState()
+    val findItQuizWrongHits by viewModel.findItQuizWrongHits.collectAsState()
+    val showNotesOnFretboard by viewModel.showNotesOnFretboard.collectAsState()
+    val detectedGuitarPositions by viewModel.detectedGuitarPositions.collectAsState()
+    val allTargets by viewModel.allTargetLocations.collectAsState()
+
+    // Animation for blinking note in Name It mode
+    val infiniteTransition = rememberInfiniteTransition()
+    val blinkingAlpha by infiniteTransition.animateFloat(
+        initialValue = 0.3f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        )
+    )
+
+    // Play-Along indicators
+    val playAlongCurrentString by viewModel.playAlongCurrentString.collectAsState()
+    val playAlongCurrentFret by viewModel.playAlongCurrentFret.collectAsState()
+    val playAlongNextString by viewModel.playAlongNextString.collectAsState()
+    val playAlongNextFret by viewModel.playAlongNextFret.collectAsState()
+    val isPlayingAlong by viewModel.isPlayingAlong.collectAsState()
+
+    Canvas(
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val totalWidth = size.width
+                    val totalHeight = size.height
+                    val fretW = totalWidth / 13f
+
+                    val fretIdx = (offset.x / fretW).toInt().coerceIn(0, 12)
+                    val stringH = totalHeight / 7f
+
+                    var closestStr = -1
+                    var minDist = Float.MAX_VALUE
+                    for (s in 0..5) {
+                        val stringY = stringH * (s + 1)
+                        val dist = abs(offset.y - stringY)
+                        if (dist < minDist) {
+                            minDist = dist
+                            closestStr = s
+                        }
+                    }
+
+                    if (minDist < stringH * 0.5f && closestStr != -1) {
+                        viewModel.tapFretPosition(closestStr, fretIdx)
+                    }
+                }
+            }
+    ) {
+        val w = size.width
+        val h = size.height
+        val fretW = w / 13f
+        val stringH = h / 7f
+
+        // Draw fretboard background neck body - sleek modern dark finish
+        drawRect(
+            color = Color(0xFF151515),
+            topLeft = Offset(fretW, stringH),
+            size = androidx.compose.ui.geometry.Size(w - fretW, stringH * 5f)
+        )
+
+        // Draw Fret 0 Background
+        drawRect(
+            color = DarkGrey,
+            topLeft = Offset(0f, stringH),
+            size = androidx.compose.ui.geometry.Size(fretW, stringH * 5f)
+        )
+
+        // Draw physical nut bar (crisp white bone nut) with realistic depth
+        val nutWidth = 10.dp.toPx()
+        drawRect(
+            color = Color.White, // Bone white
+            topLeft = Offset(fretW - nutWidth / 2, stringH),
+            size = androidx.compose.ui.geometry.Size(nutWidth, stringH * 5f)
+        )
+        // Highlight line on the nut for a beautiful 3D look
+        drawLine(
+            color = Color(0xFFE5E5E5), // Light silver highlight
+            start = Offset(fretW - nutWidth / 4, stringH),
+            end = Offset(fretW - nutWidth / 4, stringH * 6f),
+            strokeWidth = 2f
+        )
+
+        // Draw 12 Frets horizontally - modern high contrast white/20 lines
+        for (f in 2..13) {
+            val fretX = fretW * f
+            drawLine(
+                color = Color.White.copy(alpha = 0.2f),
+                start = Offset(fretX, stringH),
+                end = Offset(fretX, stringH * 6f),
+                strokeWidth = 2.5f
+            )
+        }
+
+        // Position vibrant red circular Fret Markers (3, 5, 7, 9, 12) to match standard visual reference
+        val markerFrets = listOf(3, 5, 7, 9, 12)
+        val centerBetweenGAndD = stringH * 3.5f // center space of traditional strings
+        val markerColor = Color(0xFFE53935).copy(alpha = 0.85f) // Rich, highly visible red fret dots
+        markerFrets.forEach { fret ->
+            val centerFretX = fretW * (fret - 0.5f) + fretW
+            if (fret == 12) {
+                // Double marker at fret 12
+                drawCircle(
+                    color = markerColor,
+                    radius = 5.dp.toPx(),
+                    center = Offset(centerFretX, stringH * 2.5f)
+                )
+                drawCircle(
+                    color = markerColor,
+                    radius = 5.dp.toPx(),
+                    center = Offset(centerFretX, stringH * 4.5f)
+                )
+            } else {
+                drawCircle(
+                    color = markerColor,
+                    radius = 6.dp.toPx(),
+                    center = Offset(centerFretX, centerBetweenGAndD)
+                )
+            }
+        }
+
+        // Draw Fret Numbers on BOTH sides (top and bottom)
+        for (f in 0..12) {
+            val centerFretX = fretW * (f + 0.5f)
+            val fretLabel = if (f == 0) "Nut" else "$f"
+
+            // Top numbers
+            drawContext.canvas.nativeCanvas.drawText(
+                fretLabel,
+                centerFretX,
+                stringH * 0.5f,
+                android.graphics.Paint().apply {
+                    color = android.graphics.Color.GRAY
+                    textSize = 10.dp.toPx()
+                    textAlign = android.graphics.Paint.Align.CENTER
+                    typeface = android.graphics.Typeface.DEFAULT_BOLD
+                }
+            )
+
+            // Bottom numbers
+            drawContext.canvas.nativeCanvas.drawText(
+                fretLabel,
+                centerFretX,
+                stringH * 6.7f,
+                android.graphics.Paint().apply {
+                    color = android.graphics.Color.GRAY
+                    textSize = 10.dp.toPx()
+                    textAlign = android.graphics.Paint.Align.CENTER
+                    typeface = android.graphics.Typeface.DEFAULT_BOLD
+                }
+            )
+        }
+
+        // DRAW NOTES, STRINGS, AND BUBBLES IN THE CORRECT STRUCTURAL SCOPE
+        val baseMidis = viewModel.STRING_BASE_MIDIS
+        val noteNames = viewModel.NOTE_NAMES
+
+        // Draw 6 Strings from bottom up - active string glows gold, others are white/20
+        // Gauges thicknesses: index 5 (Low E) is at bottom, index 0 (High E) is on top
+        for (s in 0..5) {
+            val stringY = stringH * (s + 1)
+            // Properly scale gauges with DP to pixels for flawless high-density display
+            val thickness = (viewModel.STRING_GAUGES[s] * 1.6f).dp.toPx()
+
+            // Determine if active string highlight
+            val isStringSelected = when {
+                gameMode == 3 || gameMode == 4 -> true // Free Play & Guitar modes highlight all strings
+                gameMode == 2 -> isPlayingAlong && s == playAlongCurrentString // Play Along current active
+                gameMode == 1 -> s == targetString // Name It active note string
+                gameMode == 0 && findOnAllStrings -> true
+                else -> s == targetString
+            }
+
+            val stringColor = if (isStringSelected) PremiumGold else Color(0xFFCD7F32).copy(alpha = 0.45f) // Warm bronze-colored strings
+
+            drawLine(
+                color = stringColor,
+                start = Offset(0f, stringY),
+                end = Offset(w, stringY),
+                strokeWidth = thickness
+            )
+        }
+
+        // Draw String Names on the left end of the fretboard (Fret 0)
+        val stringNames = listOf("e", "B", "G", "D", "A", "E")
+        for (s in 0..5) {
+            val stringY = stringH * (s + 1)
+            val badgeX = 14.dp.toPx()
+
+            // Determine if active open-string (fret 0) is currently targeted or active
+            val isStringSelected = when {
+                gameMode == 4 -> true
+                gameMode == 2 -> isPlayingAlong && s == playAlongCurrentString
+                gameMode == 1 -> s == targetString
+                gameMode == 0 && findOnAllStrings -> true
+                else -> s == targetString
+            }
+
+            val noteAtFret0 = noteNames[(baseMidis[s] % 12 + 12) % 12]
+            val isOpenStringActive = when (gameMode) {
+                0 -> {
+                    val isTargetAtFret0 = noteAtFret0 == targetNote
+                    if (findOnAllStrings) isTargetAtFret0 else (isTargetAtFret0 && s == targetString)
+                }
+                1 -> {
+                    val isTargetAtFret0 = noteAtFret0 == targetNote
+                    isTargetAtFret0 && s == targetString
+                }
+                2 -> {
+                    isPlayingAlong && s == playAlongCurrentString && playAlongCurrentFret == 0
+                }
+                4 -> {
+                    val allNotesToggledOn = viewModel.selectedNotes.all { it }
+                    if (allNotesToggledOn) {
+                        allTargets.contains(Pair(s, 0))
+                    } else {
+                        s == targetString && noteAtFret0 == targetNote
+                    }
+                }
+                else -> false
+            }
+
+            val isFret0Detected = gameMode == 4 && viewModel.selectedNotes.all { it } && detectedGuitarPositions.contains(Pair(s, 0))
+
+            // Beautiful filled golden/green badge if open string is the current active target
+            val badgeBgColor = if (isFret0Detected) AccentGreen else if (isOpenStringActive) PremiumGold else Color(0xFF1E1E1E)
+            val badgeBorderColor = if (isFret0Detected) AccentGreen else if (isOpenStringActive) PremiumGold else if (isStringSelected) PremiumGold.copy(alpha = 0.8f) else Color.White.copy(alpha = 0.2f)
+            val badgeTextColor = if (isFret0Detected || isOpenStringActive) Color.Black else if (isStringSelected) Color.White else Color.White.copy(alpha = 0.5f)
+            
+            // Draw a neat circular backing badge to make the text pop
+            drawCircle(
+                color = badgeBgColor,
+                radius = 10.dp.toPx(),
+                center = Offset(badgeX, stringY)
+            )
+            drawCircle(
+                color = badgeBorderColor,
+                radius = 10.dp.toPx(),
+                center = Offset(badgeX, stringY),
+                style = Stroke(width = 1.2.dp.toPx())
+            )
+            
+            // Draw string name text inside the badge - always on!
+            drawContext.canvas.nativeCanvas.drawText(
+                stringNames[s],
+                badgeX,
+                stringY + 4.dp.toPx(), // Perfect vertical alignment centering
+                android.graphics.Paint().apply {
+                    color = if (badgeTextColor == Color.Black) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+                    if (badgeTextColor == Color.White.copy(alpha = 0.5f)) {
+                        color = android.graphics.Color.argb(128, 255, 255, 255)
+                    }
+                    textSize = 10.sp.toPx()
+                    textAlign = android.graphics.Paint.Align.CENTER
+                    typeface = android.graphics.Typeface.DEFAULT_BOLD
+                }
+            )
+        }
+
+        // DRAW NOTES AND TAP BUBBLES
+        for (s in 0..5) {
+            val stringY = stringH * (s + 1)
+            val baseMidi = baseMidis[s]
+
+            for (f in 0..12) {
+                val fretX = fretW * (f + 0.5f)
+                val midi = baseMidi + f
+                val noteName = noteNames[(midi % 12 + 12) % 12]
+
+                // Background Note Guide Drawing
+                val isNatural = !noteName.contains("#")
+                val shouldShowThisBackgroundNote = when (showNotesOnFretboard) {
+                    1 -> true           // Show All Notes
+                    2 -> isNatural      // Show Naturals Only
+                    3 -> !isNatural     // Show Accidentals Only
+                    else -> false       // Hide Notes (0)
+                }
+
+                if (shouldShowThisBackgroundNote) {
+                    // Draw a subtle, semi-transparent dark backing circle
+                    drawCircle(
+                        color = Color.Black.copy(alpha = 0.75f),
+                        radius = 12.5.dp.toPx(),
+                        center = Offset(fretX, stringY)
+                    )
+                    // Draw a subtle thin border
+                    drawCircle(
+                        color = PremiumGold.copy(alpha = 0.35f),
+                        radius = 12.5.dp.toPx(),
+                        center = Offset(fretX, stringY),
+                        style = Stroke(width = 1.2.dp.toPx())
+                    )
+                    // Draw the note name text
+                    drawContext.canvas.nativeCanvas.drawText(
+                        noteName,
+                        fretX,
+                        stringY + 4.2.dp.toPx(), // Centered
+                        android.graphics.Paint().apply {
+                            color = if (isNatural) {
+                                android.graphics.Color.WHITE
+                            } else {
+                                android.graphics.Color.parseColor("#FFCD7F32") // Bronze/Light Gold for accidentals
+                            }
+                            textSize = 12.5.dp.toPx()
+                            textAlign = android.graphics.Paint.Align.CENTER
+                            typeface = android.graphics.Typeface.DEFAULT_BOLD
+                            alpha = 230
+                        }
+                    )
+                }
+
+                // Modes logics
+                when (gameMode) {
+                    0 -> { // Find It
+                        val isTargetNote = noteName == targetNote
+                        val isTargetString = s == targetString
+
+                        if (subMode == 0) { // Learn Submode
+                            val shouldHighlight = if (findOnAllStrings) isTargetNote else (isTargetNote && isTargetString)
+                            if (shouldHighlight) {
+                                val isDetected = detectedLocations.contains(s)
+                                drawCircle(
+                                    color = if (isDetected) AccentGreen else PremiumGold,
+                                    radius = 12.dp.toPx(),
+                                    center = Offset(fretX, stringY)
+                                )
+                                drawCircle(
+                                    color = Color.Black,
+                                    radius = 12.dp.toPx(),
+                                    center = Offset(fretX, stringY),
+                                    style = Stroke(width = 1.2.dp.toPx())
+                                )
+                                // Render note name clearly inside bubble - slightly larger for readability
+                                if (showNotesOnFretboard != 0) {
+                                    drawContext.canvas.nativeCanvas.drawText(
+                                        noteName,
+                                        fretX,
+                                        stringY + 4.5.dp.toPx(),
+                                        android.graphics.Paint().apply {
+                                            color = android.graphics.Color.BLACK
+                                            textSize = 14.dp.toPx()
+                                            textAlign = android.graphics.Paint.Align.CENTER
+                                            typeface = android.graphics.Typeface.DEFAULT_BOLD
+                                        }
+                                    )
+                                }
+                            }
+
+                            // Reveal wrong note clicked in Learn mode
+                            val wrongNoteHint = findItQuizWrongHits[Pair(s, f)]
+                            if (wrongNoteHint != null) {
+                                drawCircle(
+                                    color = AccentRed,
+                                    radius = 12.dp.toPx(),
+                                    center = Offset(fretX, stringY)
+                                )
+                                drawCircle(
+                                    color = Color.Black,
+                                    radius = 12.dp.toPx(),
+                                    center = Offset(fretX, stringY),
+                                    style = Stroke(width = 1.2.dp.toPx())
+                                )
+                                drawContext.canvas.nativeCanvas.drawText(
+                                    wrongNoteHint,
+                                    fretX,
+                                    stringY + 4.5.dp.toPx(),
+                                    android.graphics.Paint().apply {
+                                        color = android.graphics.Color.BLACK
+                                        textSize = 14.dp.toPx()
+                                        textAlign = android.graphics.Paint.Align.CENTER
+                                        typeface = android.graphics.Typeface.DEFAULT_BOLD
+                                    }
+                                )
+                            }
+                        } else { // Quiz Submode
+                            // Silent yellow circular tap-targets appear on every fret/string junction
+                            drawCircle(
+                                color = PremiumGold.copy(alpha = 0.25f),
+                                radius = 7.dp.toPx(),
+                                center = Offset(fretX, stringY)
+                            )
+
+                            // If wrong tapped, reveal note name as hint momentarily
+                            val wrongNoteHint = findItQuizWrongHits[Pair(s, f)]
+                            if (wrongNoteHint != null) {
+                                drawCircle(
+                                    color = AccentRed,
+                                    radius = 12.dp.toPx(),
+                                    center = Offset(fretX, stringY)
+                                )
+                                drawCircle(
+                                    color = Color.Black,
+                                    radius = 12.dp.toPx(),
+                                    center = Offset(fretX, stringY),
+                                    style = Stroke(width = 1.2.dp.toPx())
+                                )
+                                drawContext.canvas.nativeCanvas.drawText(
+                                    wrongNoteHint,
+                                    fretX,
+                                    stringY + 4.5.dp.toPx(),
+                                    android.graphics.Paint().apply {
+                                        color = android.graphics.Color.BLACK
+                                        textSize = 14.dp.toPx()
+                                        textAlign = android.graphics.Paint.Align.CENTER
+                                        typeface = android.graphics.Typeface.DEFAULT_BOLD
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    1 -> { // Name It
+                        val isTargetSpot = s == targetString && noteName == targetNote
+                        if (isTargetSpot) {
+                            // Single blinking glowing spot on fretboard
+                            drawCircle(
+                                color = PremiumGold.copy(alpha = blinkingAlpha),
+                                radius = 15.dp.toPx(),
+                                center = Offset(fretX, stringY)
+                            )
+                            drawCircle(
+                                color = PremiumGold,
+                                radius = 12.dp.toPx(),
+                                center = Offset(fretX, stringY)
+                            )
+                            drawCircle(
+                                color = Color.Black,
+                                radius = 12.dp.toPx(),
+                                center = Offset(fretX, stringY),
+                                style = Stroke(width = 1.2.dp.toPx())
+                            )
+
+                            // Render note name inside bubble ONLY in Learn mode
+                            if (subMode == 0 || nameItGuessedCorrectly) {
+                                if (showNotesOnFretboard != 0) {
+                                    drawContext.canvas.nativeCanvas.drawText(
+                                        noteName,
+                                        fretX,
+                                        stringY + 4.5.dp.toPx(),
+                                        android.graphics.Paint().apply {
+                                            color = android.graphics.Color.BLACK
+                                            textSize = 14.dp.toPx()
+                                            textAlign = android.graphics.Paint.Align.CENTER
+                                            typeface = android.graphics.Typeface.DEFAULT_BOLD
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    2 -> { // Play Along mode sequence
+                        if (isPlayingAlong) {
+                            val isSequenceFret = f == playAlongCurrentFret
+                            if (isSequenceFret) {
+                                val isActiveString = s == playAlongCurrentString
+                                if (isActiveString) {
+                                    // Current active blinking/pulsing note
+                                    drawCircle(
+                                        color = PremiumGold.copy(alpha = blinkingAlpha),
+                                        radius = 15.dp.toPx(),
+                                        center = Offset(fretX, stringY)
+                                    )
+                                    drawCircle(
+                                        color = PremiumGold,
+                                        radius = 12.dp.toPx(),
+                                        center = Offset(fretX, stringY)
+                                    )
+                                    drawCircle(
+                                        color = Color.Black,
+                                        radius = 12.dp.toPx(),
+                                        center = Offset(fretX, stringY),
+                                        style = Stroke(width = 1.2.dp.toPx())
+                                    )
+                                    if (showNotesOnFretboard != 0) {
+                                        drawContext.canvas.nativeCanvas.drawText(
+                                            noteName,
+                                            fretX,
+                                            stringY + 4.5.dp.toPx(),
+                                            android.graphics.Paint().apply {
+                                                color = android.graphics.Color.BLACK
+                                                textSize = 14.dp.toPx()
+                                                textAlign = android.graphics.Paint.Align.CENTER
+                                                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                                            }
+                                        )
+                                    }
+                                } else {
+                                    // Slower outline/dimmed display for other notes of the sequence so they are "all displayed"
+                                    drawCircle(
+                                        color = PremiumGold.copy(alpha = 0.25f),
+                                        radius = 9.dp.toPx(),
+                                        center = Offset(fretX, stringY)
+                                    )
+                                    drawCircle(
+                                        color = Color.White.copy(alpha = 0.2f),
+                                        radius = 9.dp.toPx(),
+                                        center = Offset(fretX, stringY),
+                                        style = Stroke(width = 1.dp.toPx())
+                                    )
+                                    if (showNotesOnFretboard != 0) {
+                                        drawContext.canvas.nativeCanvas.drawText(
+                                            noteName,
+                                            fretX,
+                                            stringY + 3.5.dp.toPx(),
+                                            android.graphics.Paint().apply {
+                                                color = android.graphics.Color.GRAY
+                                                textSize = 11.dp.toPx()
+                                                textAlign = android.graphics.Paint.Align.CENTER
+                                                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    4 -> { // Guitar Mode
+                        val allNotesToggledOn = viewModel.selectedNotes.all { it }
+                        if (allNotesToggledOn) {
+                            val isTarget = allTargets.contains(Pair(s, f))
+                            if (isTarget) {
+                                val isDetected = detectedGuitarPositions.contains(Pair(s, f))
+                                drawCircle(
+                                    color = if (isDetected) AccentGreen else PremiumGold,
+                                    radius = 12.dp.toPx(),
+                                    center = Offset(fretX, stringY)
+                                )
+                                drawCircle(
+                                    color = Color.Black,
+                                    radius = 12.dp.toPx(),
+                                    center = Offset(fretX, stringY),
+                                    style = Stroke(width = 1.2.dp.toPx())
+                                )
+                                if (showNotesOnFretboard != 0) {
+                                    drawContext.canvas.nativeCanvas.drawText(
+                                        noteName,
+                                        fretX,
+                                        stringY + 4.5.dp.toPx(),
+                                        android.graphics.Paint().apply {
+                                            color = android.graphics.Color.BLACK
+                                            textSize = 14.dp.toPx()
+                                            textAlign = android.graphics.Paint.Align.CENTER
+                                            typeface = android.graphics.Typeface.DEFAULT_BOLD
+                                        }
+                                    )
+                                }
+                            }
+                        } else {
+                            // Single target position on targetString
+                            val isTarget = s == targetString && noteName == targetNote
+                            if (isTarget) {
+                                drawCircle(
+                                    color = PremiumGold,
+                                    radius = 12.dp.toPx(),
+                                    center = Offset(fretX, stringY)
+                                )
+                                drawCircle(
+                                    color = Color.Black,
+                                    radius = 12.dp.toPx(),
+                                    center = Offset(fretX, stringY),
+                                    style = Stroke(width = 1.2.dp.toPx())
+                                )
+                                if (showNotesOnFretboard != 0) {
+                                    drawContext.canvas.nativeCanvas.drawText(
+                                        noteName,
+                                        fretX,
+                                        stringY + 4.5.dp.toPx(),
+                                        android.graphics.Paint().apply {
+                                            color = android.graphics.Color.BLACK
+                                            textSize = 14.dp.toPx()
+                                            textAlign = android.graphics.Paint.Align.CENTER
+                                            typeface = android.graphics.Typeface.DEFAULT_BOLD
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------- TAB 2: STATUS VIEW ----------------------
+@Composable
+fun StatusView(viewModel: FretCoachViewModel) {
+    val lifetimeAccuracy = viewModel.getLifetimeAccuracy()
+    val dayStreak = viewModel.getDayStreak()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Text(
+            text = "Mastery Dashboard",
+            color = PremiumGold,
+            fontSize = 24.sp,
+            fontWeight = FontWeight.Black
+        )
+
+        // Metrics Header: Large display window showing overall lifetime Accuracy and active Day Streak metrics.
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = DarkGrey),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, PremiumGold.copy(alpha = 0.15f))
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text("LIFETIME ACCURACY", fontSize = 11.sp, color = Color.Gray, fontWeight = FontWeight.Bold)
+                    Text("$lifetimeAccuracy%", fontSize = 36.sp, color = PremiumGold, fontWeight = FontWeight.Black)
+                }
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(50.dp)
+                        .background(Color.DarkGray)
+                )
+                Column(horizontalAlignment = Alignment.End) {
+                    Text("ACTIVE DAY STREAK", fontSize = 11.sp, color = Color.Gray, fontWeight = FontWeight.Bold)
+                    Text("$dayStreak Days 🔥", fontSize = 28.sp, color = Color.White, fontWeight = FontWeight.Black)
+                }
+            }
+        }
+
+        // String Tracking Grid: Clean layout breaking down mastery performance percentages across each of the 6 strings.
+        Text(
+            text = "String Mastery Performance",
+            color = Color.White,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = DarkGrey),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, PremiumGold.copy(alpha = 0.15f))
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                for (s in 0..5) {
+                    val stringName = viewModel.STRING_LABELS[s]
+                    val accuracy = viewModel.getStringAccuracy(s)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "String ${s + 1} ($stringName)",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1.5f)
+                        )
+                        LinearProgressIndicator(
+                            progress = { accuracy / 100f },
+                            color = PremiumGold,
+                            trackColor = Color.DarkGray,
+                            modifier = Modifier
+                                .weight(2f)
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                        )
+                        Text(
+                            text = "$accuracy%",
+                            color = PremiumGold,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Black,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.weight(0.8f)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Note Tracking Grid: An extensive row-by-row repository listing every single note. Note names rendered extra large, displaying individual training accuracy percentages right beneath them.
+        Text(
+            text = "Note Mastery Ledger",
+            color = Color.White,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = DarkGrey),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, PremiumGold.copy(alpha = 0.15f))
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Chunk into rows of 4 notes
+                viewModel.NOTE_NAMES.chunked(4).forEach { rowNotes ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowNotes.forEach { note ->
+                            val accuracy = viewModel.getNoteAccuracy(note)
+                            Card(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .border(1.dp, Color.White.copy(alpha = 0.05f), RoundedCornerShape(8.dp)),
+                                colors = CardDefaults.cardColors(containerColor = Color(0xFF161616)),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(10.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(
+                                        text = note,
+                                        fontSize = 24.sp,
+                                        fontWeight = FontWeight.Black,
+                                        color = PremiumGold
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = "$accuracy%",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (accuracy >= 80) AccentGreen else Color.LightGray
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------- TAB 3: SETTINGS VIEW ----------------------
+@Composable
+fun SettingsView(viewModel: FretCoachViewModel) {
+    val micMode by viewModel.guitarInputMode.collectAsState()
+    val playAlongSpeed by viewModel.playAlongSpeed.collectAsState()
+    val isTunerOpen by viewModel.isTunerOpen.collectAsState()
+    val pitchTolerance by viewModel.pitchTolerance.collectAsState()
+    val gameMode by viewModel.gameMode.collectAsState()
+
+    val context = LocalContext.current
+
+    // Audio Permission Request launcher
+    val requestPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        viewModel.toggleGuitarInputMode(isGranted)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Text(
+            text = "Coach Calibration",
+            color = PremiumGold,
+            fontSize = 24.sp,
+            fontWeight = FontWeight.Black
+        )
+
+        // Pitch Tolerance Calibration Slider (Active when Guitar Mode is selected)
+        Card(
+            colors = CardDefaults.cardColors(containerColor = DarkGrey),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, PremiumGold.copy(alpha = 0.15f))
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            "PITCH TOLERANCE CALIBRATION",
+                            color = Color.LightGray,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "$pitchTolerance% Centered",
+                            color = PremiumGold,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Text(
+                        text = "Calibrate physical mic recognition tolerance. Active during Guitar Mode.",
+                        color = Color.Gray,
+                        fontSize = 10.sp,
+                        modifier = Modifier.padding(top = 2.dp, bottom = 8.dp)
+                    )
+                    Slider(
+                        value = pitchTolerance.toFloat(),
+                        onValueChange = { viewModel.setPitchTolerance(it.toInt()) },
+                        valueRange = 2f..12f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = PremiumGold,
+                            activeTrackColor = PremiumGold,
+                            inactiveTrackColor = Color.DarkGray
+                        )
+                    )
+                }
+            }
+        }
+
+
+
+        // Practice Scope Customizer: String Selectors (4-item-per-row grid box)
+        Text(
+            text = "Practice Range customizer",
+            color = Color.White,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Card(
+            colors = CardDefaults.cardColors(containerColor = DarkGrey),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, PremiumGold.copy(alpha = 0.15f))
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "STRINGS IN TRAINING",
+                    color = Color.Gray,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold
+                )
+
+                // 4 item per row configuration
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val list = viewModel.STRING_LABELS
+                    list.chunked(4).forEachIndexed { rowIndex, chunk ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            chunk.forEachIndexed { colIndex, label ->
+                                val realIndex = rowIndex * 4 + colIndex
+                                if (realIndex < 6) {
+                                    val isSelected = viewModel.selectedStrings[realIndex]
+                                    Card(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(36.dp)
+                                            .clickable { viewModel.toggleSelectedString(realIndex) }
+                                            .testTag("string_select_$realIndex"),
+                                        colors = CardDefaults.cardColors(
+                                            containerColor = if (isSelected) PremiumGold else Color(0xFF161616)
+                                        ),
+                                        shape = RoundedCornerShape(6.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = label.split(" ")[0] + " " + label.split(" ").getOrNull(1)?.take(3),
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (isSelected) OnGold else Color.White
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Text(
+                    text = "NOTES IN TRAINING",
+                    color = Color.Gray,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold
+                )
+
+                // Note Selector Panel: 6-item-per-row grid layout
+                val notes = viewModel.NOTE_NAMES
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    notes.chunked(6).forEachIndexed { rowIndex, chunk ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            chunk.forEachIndexed { colIndex, note ->
+                                val realIndex = rowIndex * 6 + colIndex
+                                val isSelected = viewModel.selectedNotes[realIndex]
+                                Card(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(34.dp)
+                                        .clickable { viewModel.toggleSelectedNote(realIndex) }
+                                        .testTag("note_select_$note"),
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = if (isSelected) PremiumGold else Color(0xFF161616)
+                                    ),
+                                    shape = RoundedCornerShape(6.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = note,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Black,
+                                            color = if (isSelected) OnGold else Color.White
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// TUNER ANALOG NEEDLE COMPONENT
+@Composable
+fun TunerPanel(viewModel: FretCoachViewModel) {
+    val frequency by viewModel.tunerFrequency.collectAsState()
+    val note by viewModel.tunerDetectedNote.collectAsState()
+    val deviation by viewModel.tunerCentsDeviation.collectAsState()
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, PremiumGold, RoundedCornerShape(12.dp)),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF161616)),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                "Traditional Chromatic Tuner",
+                color = PremiumGold,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
+            )
+
+            // Analog style needle layout calibrated to note octaves
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(100.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val w = size.width
+                    val h = size.height
+                    val centerX = w / 2f
+                    val centerY = h - 10f
+
+                    // Draw half-arc dial gauge
+                    drawArc(
+                        color = Color.Gray.copy(alpha = 0.5f),
+                        startAngle = 180f,
+                        sweepAngle = 180f,
+                        useCenter = false,
+                        style = Stroke(width = 3.dp.toPx())
+                    )
+
+                    // Draw tick marks (-50 to +50 cents)
+                    for (i in -5..5) {
+                        val angle = 180f + 90f + (i * 18f)
+                        val rad = Math.toRadians(angle.toDouble())
+                        val startX = centerX + (h * 0.7f * cos(rad)).toFloat()
+                        val startY = centerY + (h * 0.7f * sin(rad)).toFloat()
+                        val endX = centerX + (h * 0.85f * cos(rad)).toFloat()
+                        val endY = centerY + (h * 0.85f * sin(rad)).toFloat()
+
+                        drawLine(
+                            color = if (i == 0) PremiumGold else Color.Gray,
+                            start = Offset(startX, startY),
+                            end = Offset(endX, endY),
+                            strokeWidth = if (i == 0) 3.dp.toPx() else 1.5.dp.toPx()
+                        )
+                    }
+
+                    // Calibrated dampened needle tracking
+                    val needleAngle = 180f + 90f + (deviation.toFloat() * 1.8f).coerceIn(-90f, 90f)
+                    val needleRad = Math.toRadians(needleAngle.toDouble())
+                    val needleEndX = centerX + (h * 0.8f * cos(needleRad)).toFloat()
+                    val needleEndY = centerY + (h * 0.8f * sin(needleRad)).toFloat()
+
+                    drawLine(
+                        color = if (abs(deviation) < 5.0) AccentGreen else AccentRed,
+                        start = Offset(centerX, centerY),
+                        end = Offset(needleEndX, needleEndY),
+                        strokeWidth = 3.5.dp.toPx()
+                    )
+
+                    // Center pivot knob
+                    drawCircle(
+                        color = PremiumGold,
+                        radius = 6.dp.toPx(),
+                        center = Offset(centerX, centerY)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceAround,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("PITCH FREQ", fontSize = 9.sp, color = Color.Gray, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = if (frequency > 0) String.format("%.1f Hz", frequency) else "- Hz",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Black,
+                        color = Color.White
+                    )
+                }
+
+                // Calibrated big note octave label
+                Text(
+                    text = note,
+                    fontSize = 42.sp,
+                    fontWeight = FontWeight.Black,
+                    color = if (abs(deviation) < 5.0) AccentGreen else PremiumGold
+                )
+
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("TUNING DEVIATION", fontSize = 9.sp, color = Color.Gray, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = if (frequency > 0) String.format("%+.0f Cents", deviation) else "0 Cents",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Black,
+                        color = if (abs(deviation) < 5.0) AccentGreen else AccentRed
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ---------------------- IMMERSIVE LANDSCAPE VIEW ----------------------
+@Composable
+fun ImmersiveLandscapeView(viewModel: FretCoachViewModel) {
+    // Stripped of all menus, grids, tabs, and systems. Only board and note displayer!
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(8.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(modifier = Modifier.weight(1f)) {
+                ChallengeDisplayer(viewModel)
+            }
+
+            // Exit button to restore normal portrait setup
+            Button(
+                onClick = { viewModel.setImmersiveLandscape(false) },
+                colors = ButtonDefaults.buttonColors(containerColor = AccentRed, contentColor = Color.White),
+                shape = RoundedCornerShape(4.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier.height(38.dp)
+            ) {
+                Text("Exit Fullscreen", fontWeight = FontWeight.Black, fontSize = 11.sp)
+            }
+        }
+
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .background(Color(0xFF080808), RoundedCornerShape(8.dp))
+                .border(2.dp, PremiumGold, RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(8.dp))
+        ) {
+            FretboardCanvas(viewModel)
+        }
+    }
+}
+
+// ---------------------- INTERACTIVE 18-STEP ONBOARDING TOUR OVERLAY ----------------------
+@Composable
+fun TourOverlay(step: Int, viewModel: FretCoachViewModel) {
+    val description = when (step) {
+        1 -> "Welcome to FretCoach! Let's master the guitar fretboard. We designed a premium Golden & Black experience."
+        2 -> "🏠 HOME PORTAL: This tab is your training arena. Every single game module fits cleanly on one screen without scrolling."
+        3 -> "📊 MASTERY STATUS: This tab presents day streaks, overall accuracy, and string performance ledger percentages."
+        4 -> "⚙️ CALIBRATION CENTER: This tab houses pitch calibration sliders, audio configurations, and custom string selectors."
+        5 -> "🏆 PERFORMANCE SCOREBOARD: Displays active correct streaks, scores, and real-time accuracy percentages."
+        6 -> "🎯 NOTE TARGET: Shows the prominent uppercase target letter you need to look up on the strings."
+        7 -> "🎸 STRING POINTER: Tells you exactly which string (1st to 6th) the target note is located on."
+        8 -> "⏭️ MANUAL QUESTION SKIP: Text-only bordered button. Functions as a manual question skip across all game modes."
+        9 -> "🔎 FIND IT CHALLENGE: Prompts note letters. Tapping positions directly on strings makes multiple choice cards fade away."
+        10 -> "💡 NAME IT BLINKER: A single fret spot blinks with a golden aura. Select the note name from the options below."
+        11 -> "⏱️ METRONOME PLAY-ALONG: Target notes highlight consecutively from low E to high E to a pleasant transient click beat."
+        12 -> "🧬 FREE EXPLORATION: Free Practice highlights all natural notes on frets permanently to listen to synthetic tones."
+        13 -> "🏷️ MODE CONSTRAINTS: Directly next to toggles, read a concise sentence explaining the active rules."
+        14 -> "🔗 ALL STRINGS TARGET: When active in guitar mode, locks progression until you match the note across all string locations."
+        15 -> "🎨 12-FRET MASTERBOARD: Interactive board representing High E at the top, Low E at the bottom, and golden dot fret markers."
+        16 -> "🎙️ GUITAR INPUT: Turn on Guitar Mode. Play a real physical guitar to test your skills."
+        17 -> "📡 CALIBRATION: Uses pitch tolerance calibration sliders for physical mic recognition tolerance levels."
+        18 -> "🛠️ PRACTICE RANGE CUSTOMIZER: String grid selectors & 6-item note panels designed cleanly into a compact room."
+        else -> ""
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.85f))
+            .pointerInput(Unit) {}, // Consume all inputs
+        contentAlignment = Alignment.Center
+    ) {
+        Card(
+            modifier = Modifier
+                .widthIn(max = 340.dp)
+                .padding(16.dp)
+                .border(2.dp, PremiumGold, RoundedCornerShape(12.dp)),
+            colors = CardDefaults.cardColors(containerColor = DarkGrey),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "FRETCOACH TOUR • $step / 18",
+                        color = PremiumGold,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Black
+                    )
+
+                    IconButton(
+                        onClick = { viewModel.endTour() },
+                        modifier = Modifier.size(20.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = "Close",
+                            tint = Color.Gray,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+
+                // Tooltip dialogues must use an 18-point font scale and position dynamically
+                Text(
+                    text = description,
+                    color = Color.White,
+                    fontSize = 18.sp, // exactly 18-point font scale
+                    lineHeight = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { viewModel.endTour() },
+                        border = BorderStroke(1.dp, Color.Gray),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.Gray),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Skip", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+
+                    Button(
+                        onClick = { viewModel.advanceTour() },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = PremiumGold,
+                            contentColor = Color.Black
+                        ),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = if (step == 18) "Finish" else "Next ➜",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Black
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+
+
